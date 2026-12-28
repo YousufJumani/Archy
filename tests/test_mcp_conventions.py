@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from archy.mcp import (
     create_server,
 )
 from archy.mcp_compat import ToolError
+from archy.mcp_runs import run_conventions, run_module_view
 from tests.conventions_helpers import _src_import_project
 from tests.mcp_helpers import call_tool as _call_tool
 
@@ -72,7 +74,10 @@ def test_conventions_tool_rejects_an_unknown_module(acyclic_project: Path):
     # loudly rather than return an empty view that reads as "imports nothing".
 
     server = create_server()
-    with pytest.raises(ToolError):
+    message = re.escape(f"no module 'pkg.nope' under {acyclic_project}")
+    with pytest.raises(LookupError, match=f"^{message}$"):
+        run_module_view(acyclic_project, "pkg.nope", include_tests=False)
+    with pytest.raises(ToolError, match=f"{message}$"):
         _call_tool(
             server,
             "archy_module_view",
@@ -80,14 +85,19 @@ def test_conventions_tool_rejects_an_unknown_module(acyclic_project: Path):
         )
 
 
-def test_conventions_tool_rejects_a_nonsense_min_family(acyclic_project: Path):
+@pytest.mark.parametrize("wire", [False, True], ids=["direct", "wire"])
+def test_conventions_tool_rejects_a_nonsense_min_family(acyclic_project: Path, wire: bool):
     # Tier-2 usage error: an invalid argument value raises rather than
     # returning a confusing empty report (#229 error model).
 
-    server = create_server()
-    with pytest.raises(ToolError):
-        _call_tool(
-            server,
-            "archy_conventions",
-            {"path": str(acyclic_project), "min_family": 1},
-        )
+    message = "min_family must be >= 2; got 1"
+    if wire:
+        with pytest.raises(ToolError, match=f"{message}$"):
+            _call_tool(
+                create_server(),
+                "archy_conventions",
+                {"path": str(acyclic_project), "min_family": 1},
+            )
+    else:
+        with pytest.raises(ValueError, match=f"^{message}$"):
+            run_conventions(acyclic_project, min_family=1, include_tests=False)

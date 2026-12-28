@@ -221,11 +221,17 @@ def test_brief_payload_has_the_cli_json_field_names(tmp_path: Path):
     )
 
 
-def test_brief_rejects_a_nonsense_top_n(tmp_path: Path):
+@pytest.mark.parametrize("wire", [False, True], ids=["direct", "wire"])
+def test_brief_rejects_a_nonsense_top_n(tmp_path: Path, wire: bool):
 
     project = _write_brief_project(tmp_path, with_config=False)
-    with pytest.raises(ToolError):
-        _call_tool(create_server(), "archy_brief", {"path": str(project), "top_n": 0})
+    message = "top_n must be >= 1; got 0"
+    if wire:
+        with pytest.raises(ToolError, match=f"{message}$"):
+            _call_tool(create_server(), "archy_brief", {"path": str(project), "top_n": 0})
+    else:
+        with pytest.raises(ValueError, match=f"^{message}$"):
+            run_brief(project, top_n=0, with_contracts=False, include_tests=False)
 
 
 def test_brief_survives_a_malformed_config_and_says_why_coverage_is_absent(tmp_path: Path):

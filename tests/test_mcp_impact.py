@@ -21,6 +21,7 @@ from archy.mcp_runs import (
     run_affected,
     run_impact,
 )
+from archy.mcp_runs_graph import archy_impact
 from tests.mcp_helpers import (
     _FILTER_MISS,
     _git,
@@ -57,9 +58,8 @@ def test_archy_impact_rejects_max_chains_zero(acyclic_project: Path):
     with pytest.raises(ValueError) as caught:
         run_impact(acyclic_project, files=[Path("pkg/b.py")], max_chains=0)
     assert str(caught.value) == message
-    # mcp 2.x wraps as ToolError("Error executing tool <name>: <msg>"); pin the
-    # refusal reaches the agent, not the exact outer wording.
-    with pytest.raises(ToolError):
+    # Both SDK majors preserve the expected refusal text (#636).
+    with pytest.raises(ToolError, match=f"{re.escape(message)}$"):
         _call_tool(
             server,
             "archy_impact",
@@ -273,15 +273,20 @@ def test_archy_impact_keeps_the_static_caveat_when_a_sound_filter_selects_nothin
     assert "importlib.import_module" in structured["result"]["empty_caveat"]
 
 
-def test_impact_tool_validates_mode(acyclic_project: Path):
+@pytest.mark.parametrize("wire", [False, True], ids=["direct", "wire"])
+def test_impact_tool_validates_mode(acyclic_project: Path, wire: bool):
 
-    server = create_server()
-    with pytest.raises(ToolError):
-        _call_tool(
-            server,
-            "archy_impact",
-            {"path": str(acyclic_project), "files": ["pkg/a.py"], "mode": "sideways"},
-        )
+    message = "mode must be 'blast' or 'affected'; got 'sideways'"
+    if wire:
+        with pytest.raises(ToolError, match=f"{message}$"):
+            _call_tool(
+                create_server(),
+                "archy_impact",
+                {"path": str(acyclic_project), "files": ["pkg/a.py"], "mode": "sideways"},
+            )
+    else:
+        with pytest.raises(ValueError, match=f"^{message}$"):
+            archy_impact(str(acyclic_project), files=["pkg/a.py"], mode="sideways")
 
 
 def test_impact_affected_expands_conftest(tmp_path: Path):
